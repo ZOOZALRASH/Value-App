@@ -183,6 +183,11 @@ textarea{width:100%;min-height:70px;border:1px solid var(--line);border-radius:1
 kbd{font:12px Inter,sans-serif;border:1px solid var(--line);border-radius:5px;padding:1px 6px;background:var(--panel2)}
 .logbox{max-height:240px;overflow:auto;background:var(--bar);border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap;margin:0}
 
+.qabar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 12px}.qabar .btn{font-size:15px;padding:10px 16px}
+.qa{position:fixed;inset:0;z-index:70;background:rgba(10,7,5,.66);display:flex;align-items:flex-start;justify-content:center;padding:7vh 12px;overflow:auto}
+.qa .card{width:min(480px,100%);margin:0}.qa .g3{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:8px}.qa input{width:100%;font-size:16px}
+.qa .hl{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}.qa .hl b{min-width:72px}.qa .hl span{flex:1}.qa .pend{color:var(--muted)}
+@media(max-width:420px){.qa .g3{grid-template-columns:1fr 1fr}.qa .g3 label:first-child{grid-column:1/3}}
 .ask{position:fixed;top:0;right:0;bottom:0;width:min(500px,100vw);background:var(--panel2);border-left:1px solid var(--line);z-index:40;display:flex;flex-direction:column;box-shadow:-24px 0 60px rgba(0,0,0,.5)}
 .ask[hidden],.drop[hidden]{display:none}
 .askh{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--line)}
@@ -379,7 +384,7 @@ function vToday(){const s=S.snap,el=$('#v-today');if(!s){el.innerHTML=empty('Loa
  const tick=allT().filter(t=>S.group==='All'||tagOf(t)===S.group);
  tick.sort((a,b)=>Math.abs((qte(b)||{}).chgPct||0)-Math.abs((qte(a)||{}).chgPct||0));
  const N=s.news||{};
- el.innerHTML=`${moodCard()}<div class="hero"><div class="card"><div class="row" style="justify-content:space-between"><div class="lbl">Account value (${esc(DC)}, incl. cash)</div><span class="seg sm">${['USD','SAR','GBP'].map(c=>`<button class="${DC===c?'on':''}" data-dc="${c}">${c}</button>`).join('')}</span></div><div class="big">${usd(T.total)}</div>
+ el.innerHTML=`${qaBar()}${moodCard()}<div class="hero"><div class="card"><div class="row" style="justify-content:space-between"><div class="lbl">Account value (${esc(DC)}, incl. cash)</div><span class="seg sm">${['USD','SAR','GBP'].map(c=>`<button class="${DC===c?'on':''}" data-dc="${c}">${c}</button>`).join('')}</span></div><div class="big">${usd(T.total)}</div>
  <div class="subs"><span class="${sg(T.dayPl)}">${T.dayPl>=0?'+':''}${usd(T.dayPl)} today (${pc(dayPct)})</span>${xp?`<span class="${sg(xp.pl)}">${xp.label} ${xp.pl>=0?'+':''}${usd(xp.pl)} (${pc(xp.pct)})</span>`:''}<span class="${sg(T.pl)}">Total P/L ${usd(T.pl)} (${pc(T.plPct)})</span><span>Cash ${nf(T.cashPct,0)}% · floor ${esc(cfg().cash_floor_pct||15)}%</span></div>
  ${alloc(P,T)}${leaders()}
  ${(P.warnings||[]).length?`<ul class="warns">${P.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}</div>
@@ -681,7 +686,7 @@ const b64u=s=>{s=String(s).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)
 const b64bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 function webCreds(){try{return JSON.parse(localStorage.getItem('vl.live')||'null')}catch(e){return null}}
 function webSave(o){try{localStorage.setItem('vl.live',JSON.stringify(o));return true}catch(e){return false}}
-function takePair(){const m=location.hash.match(/^#pair=([\w-]+)/);if(!m)return;try{const o=JSON.parse(decodeURIComponent(escape(atob(b64u(m[1])))));if(o.g&&o.p)webSave({g:o.g,p:o.p})}catch(e){}history.replaceState(null,'',location.pathname+location.search+'#today')}
+function takePair(){const m=location.hash.match(/^#pair=([\w-]+)/);if(!m)return;try{const o=JSON.parse(decodeURIComponent(escape(atob(b64u(m[1])))));if(o.g&&o.p)webSave(Object.assign({g:o.g,p:o.p},o.t?{t:o.t}:{}))}catch(e){}history.replaceState(null,'',location.pathname+location.search+'#today')}
 async function vaultOpen(txt,pw){if(!String(txt).startsWith('VALUELAB1:'))throw new Error('This is not Value data.');
  const raw=b64bytes(txt.slice(10).trim()),salt=raw.slice(0,16),nonce=raw.slice(16,32),ct=raw.slice(32,raw.length-32),tag=raw.slice(raw.length-32),sub=crypto.subtle;
  const base=await sub.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);
@@ -692,6 +697,48 @@ async function vaultOpen(txt,pw){if(!String(txt).startsWith('VALUELAB1:'))throw 
  const n=Math.ceil(ct.length/32),jobs=[];for(let i=0;i<n;i++){const b=new Uint8Array(24);b.set(nonce);new DataView(b.buffer).setBigUint64(16,BigInt(i));jobs.push(sub.sign('HMAC',ek,b))}
  const ks=(await Promise.all(jobs)).map(x=>new Uint8Array(x)),out=new Uint8Array(ct.length);for(let i=0;i<ct.length;i++)out[i]=ct[i]^ks[i>>5][i&31];
  return JSON.parse(new TextDecoder().decode(out))}
+async function vaultSeal(obj,pw){const sub=crypto.subtle,te=new TextEncoder(),data=te.encode(JSON.stringify(obj)),salt=crypto.getRandomValues(new Uint8Array(16)),nonce=crypto.getRandomValues(new Uint8Array(16));
+ const base=await sub.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveBits']);
+ const k=new Uint8Array(await sub.deriveBits({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'},base,512));
+ const ek=await sub.importKey('raw',k.slice(0,32),{name:'HMAC',hash:'SHA-256'},false,['sign']),mk=await sub.importKey('raw',k.slice(32),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const n=Math.ceil(data.length/32),jobs=[];for(let i=0;i<n;i++){const b=new Uint8Array(24);b.set(nonce);new DataView(b.buffer).setBigUint64(16,BigInt(i));jobs.push(sub.sign('HMAC',ek,b))}
+ const ks=(await Promise.all(jobs)).map(x=>new Uint8Array(x)),msg=new Uint8Array(32+data.length);msg.set(salt);msg.set(nonce,16);for(let i=0;i<data.length;i++)msg[32+i]=data[i]^ks[i>>5][i&31];
+ const tag=new Uint8Array(await sub.sign('HMAC',mk,msg)),all=new Uint8Array(msg.length+32);all.set(msg);all.set(tag,msg.length);
+ let bin='';for(let i=0;i<all.length;i+=8192)bin+=String.fromCharCode.apply(null,all.subarray(i,i+8192));return 'VALUELAB1:'+btoa(bin)}
+/* ---------- quick-add: a trade in three boxes ---------- */
+function pendGet(){try{return JSON.parse(localStorage.getItem('vl.pend')||'[]')}catch(e){return []}}
+function pendSet(a){try{localStorage.setItem('vl.pend',JSON.stringify(a))}catch(e){}}
+function pendNow(){const done=new Set((S.snap||{}).inbox_done||[]),now=Date.now()/1000,a=pendGet(),b=a.filter(o=>!done.has(o.id)&&now-o.ts<3*86400);if(b.length!==a.length)pendSet(b);return b}
+function qaCan(){return S.mode==='live'||(S.web&&!!webCreds())}
+function qaHold(){const H=((S.mode==='live'?S.cfg:(S.snap||{}).config)||{}).holdings||[];return H.map(h=>({t:String(h.t||'').toUpperCase(),shares:h.shares,cost:h.cost})).filter(h=>h.t)}
+function qaBar(){if(!qaCan())return '';const p=S.web?pendNow():[];return `<div class="qabar"><button class="btn" data-act="qaopen">+ Add a trade</button>${p.length?`<small class="note">${p.length} waiting for your Mac</small>`:''}</div>`}
+function qaHtml(){const c=S.web?webCreds()||{}:{},noKey=S.web&&!c.t,p=S.web?pendNow():[];
+ const row=h=>`<div class="hl"><b>${esc(h.t)}</b><span>${esc(String(h.shares))} at ${esc(isN(h.cost)?(+h.cost).toFixed(2):'?')}</span><button class="btn ghost sm" data-act="qaedit" data-t="${esc(h.t)}">Edit</button><button class="x" data-act="qadel" data-t="${esc(h.t)}" aria-label="Sold ${esc(h.t)}">×</button></div>`;
+ return `<div class="qa" id="qa"><div class="card form" role="dialog" aria-modal="true" aria-label="Add a trade"><div class="row" style="justify-content:space-between;margin:0"><h2 style="margin:0">Add a trade</h2><button class="x" data-act="qaclose" aria-label="Close">×</button></div>
+ <p class="note">Copy the numbers from your broker's position screen. If you already hold it, these replace the old numbers. 0 shares means you sold it all.</p>
+ ${noKey?'<p><b>One more scan first.</b> On your Mac, open Setup → Phone app and scan the code again. That lets this phone send trades.</p>':''}
+ <div class="g3"><label>Ticker<input id="qaT" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="NVDA or 2222.SR"></label><label>Shares<input id="qaS" inputmode="decimal" autocomplete="off" placeholder="10"></label><label>Average cost<input id="qaC" inputmode="decimal" autocomplete="off" placeholder="161.00"></label></div>
+ <div class="row"><button class="btn" data-act="qasave" ${noKey?'disabled':''}>Save</button><small id="qaMsg" class="note">${S.web?'Your Mac picks it up within about a minute while its engine runs.':'Tracked straight away.'}</small></div>
+ ${p.length?`<h3>Waiting for your Mac</h3>${p.map(o=>`<div class="hl pend"><b>${esc(o.t)}</b><span>${+o.shares?esc(String(o.shares))+' at '+esc((+o.cost).toFixed(2)):'sold'}</span><small>sent ${esc(ago(o.ts))}</small></div>`).join('')}`:''}
+ <h3>Your holdings</h3>${qaHold().map(row).join('')||'<p class="note">None yet.</p>'}</div></div>`}
+function qaOpen(){qaClose();document.body.insertAdjacentHTML('beforeend',qaHtml());const t=$('#qaT');if(t&&matchMedia('(pointer:fine)').matches)t.focus()}
+function qaClose(){const q=$('#qa');if(q)q.remove()}
+function qaParse(){const t=(($('#qaT')||{}).value||'').trim().toUpperCase().replace(/[^A-Z0-9.\-^=]/g,''),n=x=>parseFloat(String(x||'').replace(/,/g,'').trim()),sh=n(($('#qaS')||{}).value),c=n(($('#qaC')||{}).value);
+ if(!okT(t))return {err:'Type a ticker, like NVDA or 2222.SR.'};if(!isN(sh)||sh<0)return {err:'Type how many shares you hold (0 if you sold them all).'};if(sh>0&&!(isN(c)&&c>0))return {err:'Type your average cost per share.'};
+ return sh>0?{t,shares:sh,cost:c}:{t,shares:0}}
+function qaApply(H,o){const i=H.findIndex(h=>String(h.t||'').toUpperCase()===o.t);if(!o.shares){if(i>=0)H.splice(i,1);return}if(i>=0){H[i].shares=o.shares;H[i].cost=o.cost}else H.push({t:o.t,shares:o.shares,cost:o.cost,bought:new Date().toISOString().slice(0,10)})}
+async function qaSend(o){if(S.web){await webTrade(o);return 'Sent. Your Mac adds '+o.t+' within about a minute.'}
+ const C=JSON.parse(JSON.stringify(S.cfg||await readCfg()));C.holdings=C.holdings||[];qaApply(C.holdings,o);await saveCfg(C);if(S.draft){S.draft.holdings=S.draft.holdings||[];qaApply(S.draft.holdings,o)}kick();
+ return o.shares?o.t+' saved. Prices update in a moment.':o.t+' removed.'}
+async function webTrade(o){const c=webCreds();if(!c||!c.t)throw new Error('Scan the code on your Mac again to add trades from this phone.');
+ const url='https://api.github.com/gists/'+encodeURIComponent(c.g),h={Accept:'application/vnd.github+json',Authorization:'Bearer '+c.t};
+ const r=await fetch(url,{cache:'no-store',headers:h});if(r.status===401||r.status===403)throw new Error('GitHub refused the key. Scan the code on your Mac again.');if(!r.ok)throw new Error('GitHub isn\'t answering ('+r.status+'). Try again in a minute.');
+ const g=await r.json(),f=(g.files||{})['value-inbox.txt'];let ops=[];
+ if(f){const txt=f.truncated?await (await fetch(f.raw_url,{cache:'no-store'})).text():(f.content||'');if(txt.trim())ops=((await vaultOpen(txt.trim(),c.p))||{}).ops||[]}
+ const now=Date.now()/1000,op=Object.assign({id:(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)),ts:now},o);
+ ops=ops.filter(x=>now-(x.ts||0)<14*86400).concat([op]);
+ const w=await fetch(url,{method:'PATCH',headers:Object.assign({'Content-Type':'application/json'},h),body:JSON.stringify({files:{'value-inbox.txt':{content:await vaultSeal({ops},c.p)}}})});
+ if(!w.ok)throw new Error('Couldn\'t send it to your Mac ('+w.status+'). Try again.');pendSet(pendGet().concat([op]));return op}
 async function liveFetch(){const c=webCreds();if(!c)throw new Error('');let txt='',r=null;
  try{r=await fetch('https://api.github.com/gists/'+encodeURIComponent(c.g),{cache:'no-store',headers:{Accept:'application/vnd.github+json'}})}catch(e){}
  if(r&&r.ok){const g=await r.json(),f=(g.files||{})['value-live.txt'];if(!f)throw new Error('Your Mac hasn\'t sent anything yet. Open Value on the Mac and wait two minutes.');
@@ -714,14 +761,14 @@ function pairHtml(){return `<div class="card pairc"><h2 style="margin-top:0">Con
  ${S.pairErr?`<p class="dn">${esc(S.pairErr)}</p>`:''}${installWebBtn()}
  <details style="margin-top:12px"><summary>Or type the two values</summary><div class="form" style="margin-top:10px"><label>Vault id<input id="pg" autocomplete="off" autocapitalize="off"></label><label>Vault passphrase<input id="pp" type="password" autocomplete="off"></label><button class="btn" data-act="pairsave">Connect</button></div></details></div>`}
 function webSetupHtml(){const s=S.snap||{},c=webCreds()||{};return `<h2>This phone</h2><div class="card"><p>Value on this phone shows what your Mac's engine sends through your vault, about every 2 minutes while Value runs on the Mac. Last update ${esc(ago(s.generated_ts))}${s.engine&&s.engine.build?' · version '+esc(s.engine.build):''}.</p>
- <p class="note">Holdings, lists and alerts are edited in Value on your Mac. For alerts while this app is closed, install the free ntfy app and use the same topic as in Setup on the Mac.</p>
+ <p class="note">${c.t?'Add trades here with <b>+ Add a trade</b> on Today: your Mac applies them within about a minute while its engine runs.':'To add trades from this phone, scan the code in Setup → Phone app on your Mac again.'} Lists and alerts are edited in Value on your Mac. For alerts while this app is closed, install the free ntfy app and use the same topic as in Setup on the Mac.</p>
  <div class="row">${installWebBtn()}<button class="btn ghost sm" data-act="webnow">Check for new numbers</button><button class="btn ghost sm" data-act="unpair">Disconnect this phone</button></div><small>Vault ${esc(String(c.g||'').slice(0,8))}…</small></div>
  <h2>What's tracked</h2><div class="card"><p>${allT().map(esc).join(', ')}</p></div>`}
 function phoneUrl(){const vs=(S.snap||{}).vault||{},u=((S.cfg||{}).phone_url||'').trim();return u||(vs.owner?'https://'+String(vs.owner).toLowerCase()+'.github.io/Value-App/':'')}
-function pairLink(){const v=(S.cfg||{}).vault||{},base=phoneUrl();if(!base||!v.gist||!v.pass)return '';return base.replace(/#.*$/,'')+'#pair='+btoa(unescape(encodeURIComponent(JSON.stringify({g:v.gist,p:v.pass})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function pairLink(){const v=(S.cfg||{}).vault||{},base=phoneUrl();if(!base||!v.gist||!v.pass)return '';return base.replace(/#.*$/,'')+'#pair='+btoa(unescape(encodeURIComponent(JSON.stringify({g:v.gist,p:v.pass,t:v.token})))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function phoneHtml(){const vs=(S.snap||{}).vault||{},v=(S.cfg||{}).vault||{},link=pairLink(),ready=v.token&&v.pass&&v.gist;
  return `<h2>Phone app</h2><div class="card form"><p class="note" style="margin-top:0">Value on your phone as an app, fed by this Mac about every 2 minutes. Everything is sealed with your vault passphrase before it leaves.</p>
- ${!ready?'<p>Set up the sync vault above first, then press Sync now.</p>':!link?'<p>Press <b>Sync now</b> above once, so Value learns your GitHub name.</p>':`<div class="pair"><div id="qr" class="qr" data-link="${esc(link)}"></div><div><ol><li>Point your phone's camera at this code and open the link.</li><li>In Chrome tap <b>⋮ → Install app</b> (or Add to Home screen).</li></ol><p class="note">Last sent to the phone ${esc(vs.live_ts?ago(vs.live_ts):'not yet')}. The code contains your passphrase, so don't share a photo of it.</p><button class="btn ghost sm" data-act="pcopy">Copy the link</button></div></div>`}
+ ${!ready?'<p>Set up the sync vault above first, then press Sync now.</p>':!link?'<p>Press <b>Sync now</b> above once, so Value learns your GitHub name.</p>':`<div class="pair"><div id="qr" class="qr" data-link="${esc(link)}"></div><div><ol><li>Point your phone's camera at this code and open the link.</li><li>In Chrome tap <b>⋮ → Install app</b> (or Add to Home screen).</li></ol><p class="note">Last sent to the phone ${esc(vs.live_ts?ago(vs.live_ts):'not yet')}. The code contains your passphrase and GitHub key (so the phone can send trades), so don't share a photo of it.</p><button class="btn ghost sm" data-act="pcopy">Copy the link</button></div></div>`}
  <label>App address (only if you host it somewhere else)<input data-k="phone_url" data-type="text" value="${esc((S.cfg||{}).phone_url||'')}" placeholder="${esc(phoneUrl()||'https://yourname.github.io/Value-App/')}"></label></div>`}
 function drawQR(){const el=$('#qr');if(!el||el.dataset.done)return;const go=()=>{try{const q=qrcode(0,'M');q.addData(el.dataset.link);q.make();el.innerHTML=q.createSvgTag({cellSize:4,margin:3,scalable:true});el.dataset.done=1}catch(e){el.textContent='Could not draw the code: use Copy the link.'}};
  if(window.qrcode)return go();const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';sc.onload=go;sc.onerror=()=>{el.textContent='Could not load the code drawer: use Copy the link.'};document.head.appendChild(sc)}
@@ -1020,6 +1067,8 @@ const onEdit=e=>{const el=e.target;if(el.dataset&&el.dataset.k&&S.draft)setPath(
 document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.fd)S.fopen=d.open?d.dataset.fd:(S.fopen===d.dataset.fd?null:S.fopen)},true);
 document.addEventListener('input',onEdit);document.addEventListener('change',onEdit);
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#ask').hidden){if(S.askCtl)S.askCtl.abort();$('#ask').hidden=true}});
+document.addEventListener('click',e=>{if(e.target&&e.target.id==='qa')qaClose()});
+addEventListener('keydown',e=>{if(!$('#qa'))return;if(e.key==='Escape'){e.stopImmediatePropagation();qaClose()}else if(e.key==='Enter'&&e.target.closest&&e.target.closest('#qa input')){e.preventDefault();e.stopImmediatePropagation();const sb=$('#qa [data-act=qasave]');if(sb&&!sb.disabled)sb.click()}},true);
 document.addEventListener('click',async e=>{const b=e.target.closest('button,tr.exp,li.exp');if(!b)return;const ds=b.dataset;
  if(ds.list){const [t,op]=ds.list.split('|');closeDrop();await listOp(t,op);return}
  if(ds.focus){if(ds.find){$('#q').value='';closeDrop()}go(ds.focus);return}
@@ -1043,6 +1092,13 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,tr.
  if(ds.addrow){S.draft[ds.addrow].push(ds.addrow==='holdings'?{t:'',shares:null,cost:null}:{t:'',tag:'WL'});vSetup();return}
  const a=ds.act;if(!a)return;const d=D();
  try{
+ if(a==='qaopen'){qaOpen();return}
+ if(a==='qaclose'){qaClose();return}
+ if(a==='qaedit'){const h=qaHold().find(x=>x.t===e.target.closest('[data-t]').dataset.t);if(h){$('#qaT').value=h.t;$('#qaS').value=h.shares;$('#qaC').value=isN(h.cost)?h.cost:'';$('#qaS').focus()}return}
+ if(a==='qadel'&&!b.dataset.armed){b.dataset.armed='1';b.textContent='Sold all?';b.className='btn ghost sm';return}
+ if(a==='qasave'||a==='qadel'){const o=a==='qadel'?{t:e.target.closest('[data-t]').dataset.t,shares:0}:qaParse(),m=$('#qaMsg');if(o.err){if(m)m.textContent=o.err;return}
+  const b=e.target.closest('button');if(b)b.disabled=true;if(m)m.textContent='Saving…';
+  try{const msg=await qaSend(o);toast(msg);qaClose();if(S.mode==='live'){S.cfg=await readCfg()}render()}catch(err){if(m)m.textContent=err.message||String(err);if(b)b.disabled=false}return}
  if(a==='pairsave'){const g=($('#pg').value||'').trim(),p=($('#pp').value||'').trim();if(!g||!p){toast('Type both values.');return}webSave({g,p});toast('Connecting…');initWeb();return}
  if(a==='unpair'){try{localStorage.removeItem('vl.live')}catch(e){}location.hash='';location.reload();return}
  if(a==='webnow'){S.webAt='';toast('Checking…');await webPoll();return}
@@ -1102,6 +1158,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,tr.
 
 /* ---------- boot ---------- */
 clocks();setInterval(clocks,30000);setInterval(renderStat,30000);addEventListener('resize',clocks);if(WEB)takePair();route();
+if(WEB)addEventListener('hashchange',()=>{if(/^#pair=/.test(location.hash)){takePair();initWeb()}});
 const hasClaude=typeof window.claude!=='undefined'&&window.claude&&typeof window.claude.use==='function';
 if(!hasClaude){if(WEB)initWeb();else initServer().then(ok=>{if(!ok)loadSample()})}
 if(WEB&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
