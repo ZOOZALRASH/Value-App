@@ -300,7 +300,7 @@ function renderStat(){const s=S.snap,el=$('#stat');let cls='',txt='Connecting…
  el.className='stat '+cls;el.innerHTML='<i></i><span>'+esc(txt)+'</span>'}
 function renderBanner(){const b=$('#banner');let h='';
  const installBtn=S.installState==='available'?'<button class="btn" data-act="install">Install as app</button>':S.installState==='installed'?'<button class="btn" data-act="openapp">Open Value</button>':'';
- if(S.inApp&&S.needPerm)h=`<div class="ban"><p><b>Connect Value to this Mac.</b> It runs its own data engine in a folder called Value in your home folder, sends alerts as notifications and shows your day in the menu bar. macOS asks once.</p><button class="btn" data-act="perm">Connect</button></div>`;
+ if(S.inApp&&S.needPerm)h=`<div class="ban"><p><b>Connect Value to this Mac.</b> It runs its own data engine in a folder called Value in your home folder, sends alerts as notifications and shows your day in the menu bar. Claude asks again only after Value gets an update.</p><button class="btn" data-act="perm">Connect</button></div>`;
  else if(S.inApp&&S.needSetup)h=`<div class="ban"><p><b>One-time setup, about a minute.</b> Creates ~/Value with a private Python environment and the free yfinance package. Nothing else on your Mac changes.</p><button class="btn" data-act="setup" ${S.busy?'disabled':''}>${S.busy?'Installing…':'Install engine'}</button>${S.log.length?`<pre>${esc(S.log.slice(-14).join('\n'))}</pre>`:''}</div>`;
  else if(S.mode==='sample')h=`<div class="ban warn"><p><b>Made-up numbers.</b> This preview shows the layout with sample prices, not real ones. Live data runs in the Value desktop app on your Mac${S.installState==='unavailable'?': open this page in the Claude desktop app and choose Install as app':''}.</p>${installBtn}</div>`;
  else if(S.web){if(Date.now()/1000-(S.snap.generated_ts||0)>900)h=`<div class="ban warn"><p><b>Last update from your Mac: ${esc(ago(S.snap.generated_ts))}.</b> Your Mac sends fresh numbers about every 2 minutes while Value runs there. If it's asleep or Value is closed, turn on the background engine in Setup on the Mac.</p></div>`}
@@ -989,10 +989,13 @@ async function initDesktop(){const d=await window.claude.use('desktop').catch(()
  d.app&&d.app.dock&&d.app.dock.setIcon(drawIcon()).catch(()=>{});
  d.window.setOptions({width:1280,height:840,minWidth:760,minHeight:560,backgroundColor:'#16110d'}).catch(()=>{});
  S.plat=await d.os.platform().catch(()=>'darwin');
- const perm=await d.permissions.state().catch(()=>({}));
- if(perm['full-access']!=='granted'){S.needPerm=true;renderBanner();return true}
+ const fa=()=>d.permissions.state('full-access').catch(()=>'unavailable');
+ let st=await fa();
+ for(let i=0;i<25&&st==='unavailable';i++){await new Promise(r=>setTimeout(r,800));st=await fa()}
+ if(st!=='granted'){S.needPerm=true;renderBanner();
+  S.permT=setInterval(async()=>{if(!S.needPerm){clearInterval(S.permT);return}if(await fa()==='granted'){clearInterval(S.permT);await afterPerm();render()}},3000);return true}
  await afterPerm();return true}
-async function afterPerm(){const d=D();S.needPerm=false;S.home=await d.os.homedir();const sep=S.plat==='win32'?'\\':'/';S.dir=S.home+sep+'Value';
+async function afterPerm(){if(S.permDone)return;S.permDone=true;const d=D();S.needPerm=false;S.home=await d.os.homedir();const sep=S.plat==='win32'?'\\':'/';S.dir=S.home+sep+'Value';
  if(S.plat!=='win32'&&!await d.fs.exists(S.dir+'/config.json').catch(()=>false)&&await d.fs.exists(S.home+'/ValueLab/config.json').catch(()=>false)){
   toast('Bringing over your holdings, journal and data from Value Lab…');await d.childProcess.exec('mkdir -p '+qs(S.dir)+' && cp -Rn '+qs(S.home+'/ValueLab')+'/. '+qs(S.dir)+'/',{timeout:180000}).catch(e=>addLog('Copy from Value Lab failed: '+(e.message||e)))}
  S.venvPy=S.plat==='win32'?S.dir+'\\.venv\\Scripts\\python.exe':S.dir+'/.venv/bin/python';S.cfg=await readCfg();
