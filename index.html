@@ -184,6 +184,10 @@ kbd{font:12px Inter,sans-serif;border:1px solid var(--line);border-radius:5px;pa
 .logbox{max-height:240px;overflow:auto;background:var(--bar);border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap;margin:0}
 
 .qabar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 12px}.qabar .btn{font-size:15px;padding:10px 16px}
+.pl .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}.pl .seg button{border:0;border-radius:0;background:none;color:var(--muted);padding:8px 14px;font-size:15px}.pl .seg button.on{background:var(--gold,#c9a35f);color:#16110d;font-weight:600}
+.pl .lh,.pl .pll{display:grid;grid-template-columns:1.1fr .8fr 1.2fr 32px;gap:8px;align-items:center}.pl .lh{font-size:13px;color:var(--muted);margin-top:10px}.pl .pll{margin-top:6px}.pl .plo{font-size:14px;font-variant-numeric:tabular-nums}
+.pl .sum{margin:12px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:14px;line-height:1.45}.pl .tk{font-size:14px;color:var(--muted);min-height:20px;margin-top:4px}
+.plcard .hl{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.plcard .hl span{flex:1}
 .qa{position:fixed;inset:0;z-index:70;background:rgba(10,7,5,.66);display:flex;align-items:flex-start;justify-content:center;padding:7vh 12px;overflow:auto}
 .qa .card{width:min(480px,100%);margin:0}.qa .g3{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:8px}.qa input{width:100%;font-size:16px}
 .qa .hl{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}.qa .hl b{min-width:72px}.qa .hl span{flex:1}.qa .pend{color:var(--muted)}
@@ -711,8 +715,8 @@ function pendSet(a){try{localStorage.setItem('vl.pend',JSON.stringify(a))}catch(
 function pendNow(){const done=new Set((S.snap||{}).inbox_done||[]),now=Date.now()/1000,a=pendGet(),b=a.filter(o=>!done.has(o.id)&&now-o.ts<3*86400);if(b.length!==a.length)pendSet(b);return b}
 function qaCan(){return S.mode==='live'||(S.web&&!!webCreds())}
 function qaHold(){const H=((S.mode==='live'?S.cfg:(S.snap||{}).config)||{}).holdings||[];return H.map(h=>({t:String(h.t||'').toUpperCase(),shares:h.shares,cost:h.cost})).filter(h=>h.t)}
-function qaBar(){if(!qaCan())return '';const p=S.web?pendNow():[];return `<div class="qabar"><button class="btn" data-act="qaopen">+ Add a trade</button>${p.length?`<small class="note">${p.length} waiting for your Mac</small>`:''}</div>`}
-function qaHtml(){const c=S.web?webCreds()||{}:{},noKey=S.web&&!c.t,p=S.web?pendNow():[];
+function qaBar(){if(!qaCan())return '';const p=S.web?pendNow():[];return `<div class="qabar"><button class="btn" data-act="plopen">Plan a buy</button><button class="btn ghost" data-act="qaopen">+ Add a trade</button>${p.length?`<small class="note">${p.length} waiting for your Mac</small>`:''}</div>${planCard()}`}
+function qaHtml(){const c=S.web?webCreds()||{}:{},noKey=S.web&&!c.t,p=S.web?pendNow().filter(o=>!o.kind):[];
  const row=h=>`<div class="hl"><b>${esc(h.t)}</b><span>${esc(String(h.shares))} at ${esc(isN(h.cost)?(+h.cost).toFixed(2):'?')}</span><button class="btn ghost sm" data-act="qaedit" data-t="${esc(h.t)}">Edit</button><button class="x" data-act="qadel" data-t="${esc(h.t)}" aria-label="Sold ${esc(h.t)}">×</button></div>`;
  return `<div class="qa" id="qa"><div class="card form" role="dialog" aria-modal="true" aria-label="Add a trade"><div class="row" style="justify-content:space-between;margin:0"><h2 style="margin:0">Add a trade</h2><button class="x" data-act="qaclose" aria-label="Close">×</button></div>
  <p class="note">Copy the numbers from your broker's position screen. If you already hold it, these replace the old numbers. 0 shares means you sold it all.</p>
@@ -730,6 +734,64 @@ function qaApply(H,o){const i=H.findIndex(h=>String(h.t||'').toUpperCase()===o.t
 async function qaSend(o){if(S.web){await webTrade(o);return 'Sent. Your Mac adds '+o.t+' within about a minute.'}
  const C=JSON.parse(JSON.stringify(S.cfg||await readCfg()));C.holdings=C.holdings||[];qaApply(C.holdings,o);await saveCfg(C);if(S.draft){S.draft.holdings=S.draft.holdings||[];qaApply(S.draft.holdings,o)}kick();
  return o.shares?o.t+' saved. Prices update in a moment.':o.t+' removed.'}
+/* ---------- buy plans: a stock, an amount (SAR or shares) and up to 8 limit layers ---------- */
+const SUFCUR={'.SR':'SAR','.T':'JPY','.TW':'TWD','.TWO':'TWD','.L':'GBP','.HK':'HKD'};
+function curOf(t){const q=qte(t);if(q&&q.cur)return q.cur;const m=Object.keys(SUFCUR).find(k=>t.endsWith(k));return m?SUFCUR[m]:'USD'}
+function sarPer(cur){const f=(S.snap||{}).fx||{},sar=f.SAR||3.75;return cur==='SAR'?1:sar/(f[cur]||({USD:1,GBP:0.79,EUR:0.92,JPY:150,TWD:32,HKD:7.8})[cur]||1)}
+function plansNow(){return ((cfg().plans)||[]).slice()}
+function planNew(t){return {id:(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)),t:t||'',mode:'sar',amount:null,stop:null,layers:[{p:null,w:34},{p:null,w:33},{p:null,w:33}]}}
+function planSuggest(t){const q=qte(t),p=q&&q.price;if(!isN(p))return null;const sr=(S.sr||{})[t],sup=sr&&sr.s?sr.s.map(x=>x.p).filter(x=>x<p).slice(0,3):[];
+ const cuts=[0.97,0.93,0.88],r=v=>+(v>=100?v.toFixed(1):v.toFixed(2));return cuts.map((c,i)=>r(sup[i]&&sup[i]>p*0.75?sup[i]:p*c))}
+function planCalc(pl){const cur=curOf(pl.t),k=sarPer(cur),out=[];let tot=0,sh=0,cost=0;const ws=pl.layers.reduce((a,L)=>a+(isN(L.w)&&L.w>0?L.w:0),0)||1;
+ for(const L of pl.layers){let n=null;if(isN(L.p)&&L.p>0&&isN(pl.amount)&&pl.amount>0&&isN(L.w)&&L.w>0){const part=pl.amount*L.w/ws;n=pl.mode==='sar'?Math.floor(part/(L.p*k)):Math.round(part)}
+  out.push(n);if(n){sh+=n;cost+=n*L.p}}
+ return {cur,k,per:out,shares:sh,cost,sar:cost*k,avg:sh?cost/sh:null,left:pl.mode==='sar'&&isN(pl.amount)?pl.amount-cost*k:null}}
+function planCard(){const P=plansNow(),pend=S.web?pendNow().filter(o=>o.kind):[];if(!P.length&&!pend.length)return '';
+ const rows=P.map(pl=>{const q=qte(pl.t)||{},cur=curOf(pl.t),open=pl.layers.map((L,i)=>[L,i]).filter(([L])=>!L.filled);
+  return `<div class="hl"><b>${esc(pl.t)}</b><span>${open.map(([L,i])=>`L${i+1} ${esc(px(L.p,cur))} × ${esc(String(L.sh))}${isN(q.price)?` <small class="note">${esc(pc((L.p/q.price-1)*100,1))}</small>`:''}`).join(' · ')||'all bought'}</span><button class="btn ghost sm" data-act="plopen" data-pid="${esc(pl.id)}">Open</button></div>`}).join('');
+ return `<div class="card plcard"><div class="row" style="justify-content:space-between;margin:0"><h3 style="margin:0">Buy plans</h3>${pend.length?`<small class="note">${pend.length} waiting for your Mac</small>`:''}</div>${rows}</div>`}
+function planHtml(){const pl=S.pl,c=S.web?webCreds()||{}:{},noKey=S.web&&!c.t,opts=[...new Set(allT().concat(Object.keys((S.snap||{}).names||{})))].filter(t=>!/^\^/.test(t)&&t!=='KSA');
+ const saved=plansNow().find(x=>x.id===pl.id),cur=curOf(pl.t||'X');
+ const lrow=(L,i)=>`<div class="pll" data-i="${i}"><input class="plp" inputmode="decimal" autocomplete="off" aria-label="Layer ${i+1} limit price" value="${isN(L.p)?L.p:''}" placeholder="price"><input class="plw" inputmode="decimal" autocomplete="off" aria-label="Layer ${i+1} share of the amount, percent" value="${isN(L.w)?L.w:''}"><span class="plo" id="plo${i}"></span><button class="x" data-act="pldelL" data-i="${i}" aria-label="Remove layer ${i+1}" ${pl.layers.length<2?'disabled':''}>×</button></div>`;
+ const fills=saved?saved.layers.map((L,i)=>`<div class="hl"><b>L${i+1}</b><span>${esc(px(L.p,cur))} × ${esc(String(L.sh))}${L.filled?' · bought':''}</span>${L.filled?'':`<button class="btn ghost sm" data-act="plfill" data-pid="${esc(saved.id)}" data-i="${i}">Bought</button>`}</div>`).join(''):'';
+ return `<div class="qa pl" id="qa"><div class="card form" role="dialog" aria-modal="true" aria-label="Plan a buy"><div class="row" style="justify-content:space-between;margin:0"><h2 style="margin:0">${saved?'Buy plan':'Plan a buy'}</h2><button class="x" data-act="qaclose" aria-label="Close">×</button></div>
+ ${noKey?'<p><b>One more scan first.</b> On your Mac, open Setup → Phone app and scan the code again. That lets this phone send plans.</p>':''}
+ <label>Stock<input id="plT" list="plL" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Pick or type: NVDA, 2222.SR" value="${esc(pl.t)}"></label>
+ <datalist id="plL">${opts.map(t=>`<option value="${esc(t)}">${esc(nameOf(t))}</option>`).join('')}</datalist><div class="tk" id="plTk"></div>
+ <div class="row" style="margin:10px 0 0;align-items:flex-end;gap:10px"><label style="flex:1">Amount<input id="plA" inputmode="decimal" autocomplete="off" placeholder="${pl.mode==='sar'?'5000':'20'}" value="${isN(pl.amount)?pl.amount:''}"></label>
+ <div class="seg" role="group" aria-label="Amount in"><button data-act="plmode" data-m="sar" class="${pl.mode==='sar'?'on':''}" aria-pressed="${pl.mode==='sar'}">SAR</button><button data-act="plmode" data-m="shares" class="${pl.mode==='shares'?'on':''}" aria-pressed="${pl.mode==='shares'}">Shares</button></div></div>
+ <div class="lh"><span>Limit price</span><span>% split</span><span>Buys</span><span></span></div>${pl.layers.map(lrow).join('')}
+ <div class="row" style="margin:8px 0 0"><button class="btn ghost sm" data-act="pladdL" ${pl.layers.length>=8?'disabled':''}>+ Add layer</button><button class="btn ghost sm" data-act="plsug">Suggest prices</button></div>
+ <label style="margin-top:10px">Stop (optional)<input id="plS" inputmode="decimal" autocomplete="off" placeholder="sell below" value="${isN(pl.stop)?pl.stop:''}"></label>
+ <div class="sum" id="plSum"></div>
+ <div class="row"><button class="btn" data-act="plsave" ${noKey?'disabled':''}>${saved?'Save changes':'Save plan'}</button>${saved?`<button class="btn ghost sm" data-act="pldel" data-pid="${esc(saved.id)}">Delete plan</button>`:''}<small id="qaMsg" class="note">Value never places orders: you enter these limits in Awaed. It alerts you when a layer's price is reached.</small></div>
+ ${fills?`<h3>Mark what you bought</h3>${fills}`:''}</div></div>`}
+function planRead(){const pl=S.pl,n=v=>{const x=parseFloat(String(v||'').replace(/,/g,'').trim());return isFinite(x)?x:null};
+ pl.t=(($('#plT')||{}).value||'').trim().toUpperCase().replace(/[^A-Z0-9.\-^=]/g,'');pl.amount=n(($('#plA')||{}).value);pl.stop=n(($('#plS')||{}).value);
+ $$('#qa .pll').forEach(r=>{const i=+r.dataset.i,L=pl.layers[i];if(L){L.p=n(r.querySelector('.plp').value);L.w=n(r.querySelector('.plw').value)}})}
+function planShow(){planRead();const pl=S.pl,r=planCalc(pl),q=qte(pl.t),tk=$('#plTk');
+ if(tk)tk.textContent=pl.t?(nameOf(pl.t)||pl.t)+(q&&isN(q.price)?' · now '+px(q.price,r.cur)+(isN(q.chgPct)?' ('+pc(q.chgPct,1)+' today)':''):(okT(pl.t)?' · no price yet: Value starts tracking it when you save':'')):'';
+ pl.layers.forEach((L,i)=>{const o=$('#plo'+i);if(!o)return;const n=r.per[i];o.textContent=n==null?'—':n+' sh · '+(r.cur==='SAR'?'':'SAR ')+nf(n*L.p*r.k,0)+(q&&isN(q.price)&&isN(L.p)?' · '+pc((L.p/q.price-1)*100,1):'')});
+ const sm=$('#plSum');if(!sm)return;if(!r.shares){sm.textContent='Pick a stock, an amount and a limit price for each layer.';return}
+ sm.innerHTML=`If all layers fill: <b>${r.shares} shares</b> for about <b>SAR ${nf(r.sar,0)}</b>${r.cur!=='SAR'?' ('+esc(px(r.cost,r.cur))+')':''}, average ${esc(px(r.avg,r.cur))}${q&&isN(q.price)?', '+esc(pc((r.avg/q.price-1)*100,1))+' vs now':''}.`+
+  (isN(r.left)&&r.left>0.5?`<br><small class="note">SAR ${nf(r.left,0)} stays unspent (whole shares only).</small>`:'')+(isN(pl.stop)&&r.avg?`<br><small class="note">At the stop you'd lose about SAR ${nf((r.avg-pl.stop)*r.shares*r.k,0)} (${esc(pc((pl.stop/r.avg-1)*100,1))}).</small>`:'')}
+function planOpen(pid,t){qaClose();const ex=plansNow().find(x=>x.id===pid);S.pl=ex?{id:ex.id,t:ex.t,mode:ex.mode||'shares',amount:ex.amount,stop:ex.stop,layers:ex.layers.map(L=>({p:L.p,w:L.sh}))}:planNew(t||((S.focus&&okT(S.focus))?S.focus:''));
+ if(ex&&ex.mode==='sar'){const tot=ex.layers.reduce((a,L)=>a+L.sh*L.p,0)||1;S.pl.layers=ex.layers.map(L=>({p:L.p,w:+(100*L.sh*L.p/tot).toFixed(1)}))}
+ document.body.insertAdjacentHTML('beforeend',planHtml());planShow();const t0=$('#plT');if(t0&&!S.pl.t&&matchMedia('(pointer:fine)').matches)t0.focus()}
+function planRedraw(){const y=($('#qa')||{}).scrollTop||0;qaClose();document.body.insertAdjacentHTML('beforeend',planHtml());planShow();const q=$('#qa');if(q)q.scrollTop=y}
+function planBuild(){planRead();const pl=S.pl,r=planCalc(pl);if(!okT(pl.t))return {err:'Pick a stock first.'};if(!(isN(pl.amount)&&pl.amount>0))return {err:pl.mode==='sar'?'Type how many riyals to invest.':'Type how many shares to buy.'};
+ const layers=pl.layers.map((L,i)=>({p:L.p,sh:r.per[i],filled:false})).filter(L=>isN(L.p)&&L.p>0&&L.sh>0);if(!layers.length)return {err:'Each layer needs a limit price big enough to buy at least 1 share.'};
+ const old=plansNow().find(x=>x.id===pl.id);if(old)layers.forEach(L=>{const o=old.layers.find(x=>x.p===L.p&&x.sh===L.sh);if(o&&o.filled)L.filled=true});
+ return {id:pl.id,t:pl.t,ts:Date.now()/1000,mode:pl.mode,amount:pl.amount,stop:isN(pl.stop)&&pl.stop>0?pl.stop:null,layers}}
+function planApply(C,op){C.plans=C.plans||[];const pid=String(op.pid||(op.plan||{}).id||''),i=C.plans.findIndex(x=>String(x.id)===pid),cur=i>=0?C.plans[i]:null;
+ if(op.kind==='plan'){if(i>=0)C.plans[i]=op.plan;else C.plans.push(op.plan);return}
+ if(op.kind==='plandel'){if(i>=0)C.plans.splice(i,1);return}
+ if(op.kind==='planfill'&&cur){const L=cur.layers[op.i];if(!L||L.filled)return;L.filled=true;C.holdings=C.holdings||[];const h=C.holdings.find(x=>String(x.t||'').toUpperCase()===cur.t);
+  if(h&&isN(+h.shares)&&+h.shares>0&&isN(+h.cost)){const tot=+h.shares+L.sh;h.cost=+((h.shares*h.cost+L.sh*L.p)/tot).toFixed(4);h.shares=+tot.toFixed(6)}else if(h){h.shares=L.sh;h.cost=L.p}
+  else C.holdings.push(Object.assign({t:cur.t,shares:L.sh,cost:L.p,bought:new Date().toISOString().slice(0,10)},cur.stop?{stop:cur.stop}:{}));
+  if(cur.layers.every(x=>x.filled))C.plans.splice(i,1)}}
+async function planSend(op){if(S.web){await webTrade(op);return 'Sent. Your Mac saves it within about a minute.'}
+ const C=JSON.parse(JSON.stringify(S.cfg||await readCfg()));planApply(C,op);await saveCfg(C);if(S.draft){S.draft.plans=C.plans;S.draft.holdings=C.holdings}kick();return op.kind==='plan'?'Plan saved for '+(op.plan||{}).t+'.':op.kind==='plandel'?'Plan deleted.':'Added to your holding.'}
 async function webTrade(o){const c=webCreds();if(!c||!c.t)throw new Error('Scan the code on your Mac again to add trades from this phone.');
  const url='https://api.github.com/gists/'+encodeURIComponent(c.g),h={Accept:'application/vnd.github+json',Authorization:'Bearer '+c.t};
  const r=await fetch(url,{cache:'no-store',headers:h});if(r.status===401||r.status===403)throw new Error('GitHub refused the key. Scan the code on your Mac again.');if(!r.ok)throw new Error('GitHub isn\'t answering ('+r.status+'). Try again in a minute.');
@@ -966,8 +1028,8 @@ document.addEventListener('click',e=>{const h=e.target.closest&&e.target.closest
  const b=e.target.closest&&e.target.closest('.tsort button');if(b){const tab=b.parentElement.nextElementSibling,st=SORT[sTKey(tab)];if(st)setSort(tab,st.c,st.d==='a'?'d':'a')}});
 document.addEventListener('change',e=>{const s=e.target.closest&&e.target.closest('.tsort select');if(!s)return;const tab=s.parentElement.nextElementSibling;if(s.value==='')return setSort(tab,null);const c=+s.value;setSort(tab,c,sNumeric(sGroups(tab.tBodies[0]),c)?'d':'a')});
 new MutationObserver(prepTables).observe(document.getElementById('main'),{childList:true,subtree:true});
-function render(){if(S.mode==='pair'){renderStat();$('#banner').innerHTML='';$$('.v').forEach(v=>v.hidden=v.id!=='v-today');$('#v-today').innerHTML=pairHtml();return}renderStat();renderBanner();({today:vToday,charts:vCharts,news:vNews,opps:vOpps,graham:vGraham,politics:vPolitics,alerts:vAlerts,journal:vJournal,setup:vSetup})[S.tab]()}
-function route(){const h=location.hash.slice(1);S.tab=VIEWS.includes(h)?h:'today';$$('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===S.tab));$$('.v').forEach(v=>v.hidden=v.id!=='v-'+S.tab);if(S.tab!=='setup')S.draft=null;if(S.navSkip)S.navSkip=false;else pushNav();render()}
+function render(){if(S.openPlan&&qaCan()&&S.snap&&!$('#qa')){S.openPlan=false;history.replaceState(null,'','#today');setTimeout(()=>planOpen(),0)}if(S.mode==='pair'){renderStat();$('#banner').innerHTML='';$$('.v').forEach(v=>v.hidden=v.id!=='v-today');$('#v-today').innerHTML=pairHtml();return}renderStat();renderBanner();({today:vToday,charts:vCharts,news:vNews,opps:vOpps,graham:vGraham,politics:vPolitics,alerts:vAlerts,journal:vJournal,setup:vSetup})[S.tab]()}
+function route(){const h=location.hash.slice(1);if(h==='plan')S.openPlan=true;S.tab=VIEWS.includes(h)?h:'today';$$('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===S.tab));$$('.v').forEach(v=>v.hidden=v.id!=='v-'+S.tab);if(S.tab!=='setup')S.draft=null;if(S.navSkip)S.navSkip=false;else pushNav();render()}
 addEventListener('hashchange',route);
 function pushNav(){const c={tab:S.tab,focus:S.focus},l=S.nav[S.ni];if(l&&l.tab===c.tab&&(c.tab!=='charts'||l.focus===c.focus))return;S.nav=S.nav.slice(0,S.ni+1);S.nav.push(c);if(S.nav.length>60)S.nav.shift();S.ni=S.nav.length-1}
 function navGo(d){const j=S.ni+d;if(j<0||j>=S.nav.length){toast(d<0?'Nothing further back.':'Nothing further forward.');return}S.ni=j;const n=S.nav[j];S.focus=n.focus;S.navSkip=true;if(location.hash.slice(1)===n.tab){route()}else location.hash='#'+n.tab}
@@ -1068,7 +1130,8 @@ document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.datas
 document.addEventListener('input',onEdit);document.addEventListener('change',onEdit);
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#ask').hidden){if(S.askCtl)S.askCtl.abort();$('#ask').hidden=true}});
 document.addEventListener('click',e=>{if(e.target&&e.target.id==='qa')qaClose()});
-addEventListener('keydown',e=>{if(!$('#qa'))return;if(e.key==='Escape'){e.stopImmediatePropagation();qaClose()}else if(e.key==='Enter'&&e.target.closest&&e.target.closest('#qa input')){e.preventDefault();e.stopImmediatePropagation();const sb=$('#qa [data-act=qasave]');if(sb&&!sb.disabled)sb.click()}},true);
+document.addEventListener('input',e=>{if(e.target&&e.target.closest&&e.target.closest('#qa.pl'))planShow()});
+addEventListener('keydown',e=>{if(!$('#qa'))return;if(e.key==='Escape'){e.stopImmediatePropagation();qaClose()}else if(e.key==='Enter'&&e.target.closest&&e.target.closest('#qa:not(.pl) input')){e.preventDefault();e.stopImmediatePropagation();const sb=$('#qa [data-act=qasave]');if(sb&&!sb.disabled)sb.click()}},true);
 document.addEventListener('click',async e=>{const b=e.target.closest('button,tr.exp,li.exp');if(!b)return;const ds=b.dataset;
  if(ds.list){const [t,op]=ds.list.split('|');closeDrop();await listOp(t,op);return}
  if(ds.focus){if(ds.find){$('#q').value='';closeDrop()}go(ds.focus);return}
@@ -1092,6 +1155,15 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,tr.
  if(ds.addrow){S.draft[ds.addrow].push(ds.addrow==='holdings'?{t:'',shares:null,cost:null}:{t:'',tag:'WL'});vSetup();return}
  const a=ds.act;if(!a)return;const d=D();
  try{
+ if(a==='plopen'){planOpen(ds.pid);return}
+ if(a==='plmode'){planRead();S.pl.mode=ds.m;if(ds.m==='shares'&&isN(S.pl.amount)&&S.pl.amount>500)S.pl.amount=null;planRedraw();return}
+ if(a==='pladdL'){planRead();if(S.pl.layers.length<8)S.pl.layers.push({p:null,w:S.pl.layers.length?S.pl.layers[S.pl.layers.length-1].w:100});planRedraw();return}
+ if(a==='pldelL'){planRead();if(S.pl.layers.length>1)S.pl.layers.splice(+ds.i,1);planRedraw();return}
+ if(a==='plsug'){planRead();const m=$('#qaMsg'),sg=planSuggest(S.pl.t);if(!sg){if(m)m.textContent=S.pl.t?'No price for '+S.pl.t+' yet: type the limits yourself.':'Pick a stock first.';return}
+  while(S.pl.layers.length<3)S.pl.layers.push({p:null,w:33});S.pl.layers=S.pl.layers.slice(0,3).map((L,i)=>({p:sg[i],w:[40,35,25][i]}));planRedraw();const m2=$('#qaMsg');if(m2)m2.textContent=((S.sr||{})[S.pl.t]?'From support levels on the chart where they sit close, else ':'')+'3%, 7% and 12% under today\'s price. Adjust them.';return}
+ if(a==='plsave'||a==='pldel'||a==='plfill'){if((a==='pldel'||a==='plfill')&&!b.dataset.armed){b.dataset.armed='1';b.textContent=a==='pldel'?'Delete?':'Bought? Tap again';return}
+  const m=$('#qaMsg');let op;if(a==='plsave'){const pl=planBuild();if(pl.err){if(m)m.textContent=pl.err;return}op={kind:'plan',plan:pl}}else op={kind:a==='pldel'?'plandel':'planfill',pid:ds.pid,i:+ds.i||0};
+  b.disabled=true;if(m)m.textContent='Saving…';try{const msg=await planSend(op);toast(msg);qaClose();if(S.mode==='live')S.cfg=await readCfg();render()}catch(err){if(m)m.textContent=err.message||String(err);b.disabled=false}return}
  if(a==='qaopen'){qaOpen();return}
  if(a==='qaclose'){qaClose();return}
  if(a==='qaedit'){const h=qaHold().find(x=>x.t===e.target.closest('[data-t]').dataset.t);if(h){$('#qaT').value=h.t;$('#qaS').value=h.shares;$('#qaC').value=isN(h.cost)?h.cost:'';$('#qaS').focus()}return}
